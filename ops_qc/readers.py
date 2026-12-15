@@ -98,7 +98,7 @@ class MangopareStandardReader:
         only keeps first one.
         """
         try:
-            DEPTH_COLUMNS = ["Depth", "Pressure"]
+            DEPTH_COLUMNS = ["Depth", "Pressure", "Depth (dBar)"]
             depth_col = [col for col in self.df.columns if col in DEPTH_COLUMNS]
             if len(depth_col) == 1:
                 self.df.rename(
