@@ -1,9 +1,11 @@
 import datetime
 import logging
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
 import xarray as xr
+
 from ops_qc.utils import load_yaml
 
 COMMON_METADATA_COLUMNS = {
@@ -39,8 +41,8 @@ class PreProcessBase:
         logger -- optional logger
     """
 
-    SERIAL_COLUMN: str
-    METADATA_COLUMNS: dict
+    SERIAL_COLUMN: ClassVar[str]
+    METADATA_COLUMNS: ClassVar[dict[str, str]]
 
     def __init__(
         self,
@@ -246,7 +248,7 @@ class PreProcessMangopare(PreProcessBase):
     """Preprocessing for Mangopare data. run() returns (ds, status_dict)."""
 
     SERIAL_COLUMN = "Mangopare serial number"
-    METADATA_COLUMNS = {
+    METADATA_COLUMNS: ClassVar[dict[str, str]] = {
         **COMMON_METADATA_COLUMNS,
         "publication_date": "Publication Date",
     }
@@ -260,7 +262,7 @@ class PreProcessMoana(PreProcessBase):
     """Preprocessing for Moana data. run() returns (ds, status_dict, sn_data)."""
 
     SERIAL_COLUMN = "Moana serial number"
-    METADATA_COLUMNS = {
+    METADATA_COLUMNS: ClassVar[dict[str, str]] = {
         **COMMON_METADATA_COLUMNS,
         "comms": "Comms",
         "metatag": "Metatag",
