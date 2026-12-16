@@ -1,10 +1,22 @@
-import os
-import glob
 import datetime as dt
+import glob
 import logging
+import os
 
 
-class ListIncomingFiles(object):
+class TooManyFilesError(Exception):
+    """Raised when the number of files exceeds the allowed maximum."""
+
+    def __init__(self, file_count, max_files):
+        self.file_count = file_count
+        self.max_files = max_files
+        super().__init__(
+            f"Too many files: {file_count} found, maximum allowed is {max_files}. "
+            "Set override_max_files to bypass this check."
+        )
+
+
+class ListIncomingFiles:
     """
     Compare a list of already transferred files to the newly modified files
     in /data_exchange.  Calculates the new files that should be processed
@@ -29,8 +41,7 @@ class ListIncomingFiles(object):
     ):
         self.newfile_dir = newfile_dir
         self.old_files_dirs = (
-            old_files_dirs if isinstance(old_files_dirs, list) else [
-                                         old_files_dirs]
+            old_files_dirs if isinstance(old_files_dirs, list) else [old_files_dirs]
         )
         self.files_to_append = files_to_append
         self.cutoff = cutoff
@@ -42,10 +53,10 @@ class ListIncomingFiles(object):
         self.override_max_files = override_max_files
         self.cycle_dt = dt.datetime.now()
 
-#    def set_cycle(self, cycle_dt):
-#        self.cycle_dt = cycle_dt
-#        if self.outfile:
-#            self.outfile = cycle_dt.strftime(self.outfile)
+    #    def set_cycle(self, cycle_dt):
+    #        self.cycle_dt = cycle_dt
+    #        if self.outfile:
+    #            self.outfile = cycle_dt.strftime(self.outfile)
 
     def _set_times(self):
         if not self.end_date:
@@ -54,11 +65,11 @@ class ListIncomingFiles(object):
 
     def _check_dirs(self):
         if not self.newfile_dir:
-            self.logger.error("New file directory not specified.")
-            raise Exception
+            self.logger.exception("New file directory not specified.")
+            raise ValueError("New file directory not specified.")
         if not self.old_files_dirs:
-            self.logger.error("Old file directory not specified.")
-            raise Exception
+            self.logger.exception("Old file directory not specified.")
+            raise ValueError("Old file directory not specified.")
 
     def _list_transferred_files(self):
         transferred_files = []
@@ -74,25 +85,36 @@ class ListIncomingFiles(object):
     def _list_incoming_files(self):
         incoming_files = []
         indir = os.path.join(self.newfile_dir, self.file_format)
-        self.logger.info(f'Looking for new files in {indir}...')
+        self.logger.info(f"Looking for new files in {indir}...")
         files_in_dir = glob.glob(indir, recursive=True)
+
+        start = self.start_date or dt.datetime.min.replace(tzinfo=dt.UTC)
+        end = self.end_date or dt.datetime.max.replace(tzinfo=dt.UTC)
+
         for filename in files_in_dir:
-            filetime = dt.datetime.fromtimestamp(os.path.getmtime(filename))
-            if (filetime > self.start_date) and (filetime <= self.end_date):
+            filetime = dt.datetime.fromtimestamp(os.path.getmtime(filename), tz=dt.UTC)
+            if start < filetime <= end:
                 incoming_files.append(filename)
         base_files = [os.path.basename(fname) for fname in incoming_files]
         self.logger.info(
-            f'Found {len(files_in_dir)} files in incoming directory and {len(base_files)} recent files.')
+            f"Found {len(files_in_dir)} files in incoming directory and {len(base_files)} recent files."
+        )
         return (incoming_files, base_files)
 
     def _create_filelist(self, new_file_list):
         infiles, inbases = self._list_incoming_files()
         oldfiles = self._list_transferred_files()
-        #new_file_list.extend(list(np.array(infiles)[~np.in1d(inbases, oldfiles)]))  #this method faster but having type issues (numpy)
-        new_file_list.extend([filename for filebase, filename in zip(
-            inbases, infiles) if filebase not in oldfiles])
+        # new_file_list.extend(list(np.array(infiles)[~np.in1d(inbases, oldfiles)]))  #this method faster but having type issues (numpy)
+        new_file_list.extend(
+            [
+                filename
+                for filebase, filename in zip(inbases, infiles)
+                if filebase not in oldfiles
+            ]
+        )
         self.logger.info(
-            f'Found {len(infiles)} incoming files, {len(oldfiles)} transferred files, and {len(new_file_list)} new files.')
+            f"Found {len(infiles)} incoming files, {len(oldfiles)} transferred files, and {len(new_file_list)} new files."
+        )
         if self.files_to_append:
             self.files_to_append = (
                 self.files_to_append
@@ -110,16 +132,17 @@ class ListIncomingFiles(object):
             self._set_times()
             self._check_dirs()
             new_file_list = self._create_filelist(new_file_list)
-            self.logger.info(f'New files: {new_file_list}')
+            self.logger.info(f"New files: {new_file_list}")
             if self.outfile:
                 with open(self.outfile, "w") as outfile:
                     outfile.write("\n".join(new_file_list))
-            if (len(new_file_list) > self.maxfiles) and (not self.override_max_files):
+            if len(new_file_list) > self.maxfiles and not self.override_max_files:
                 self.logger.error(
-                    f'Too many files: list is {len(new_file_list)} elements long')
-                raise Exception
-            else:
-                return {"source": new_file_list}
-        except Exception as exc:
-            self.logger.error(f"Could not calculate list of new files: {exc}")
+                    f"Too many files: list is {len(new_file_list)} elements long"
+                )
+                raise TooManyFilesError(len(new_file_list), self.maxfiles)
+
+            return {"source": new_file_list}
+        except Exception:
+            self.logger.exception("Could not calculate list of new files")
             return {"source": []}

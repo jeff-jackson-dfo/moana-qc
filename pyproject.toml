@@ -1,6 +1,6 @@
 [project]
 name = "moana-qc"
-version = "0.1.1"
+version = "0.2.0"
 description = "Moana oceanographic quality control functions"
 readme = "README.md"
 authors = [
@@ -18,6 +18,9 @@ dependencies = [
     "geopandas",
     "shapely",
     "requests",
+    "seawater>=3.3.5",
+    "pyshp>=3.2.0",
+    "gsw>=3.6.23",
 ]
 
 [dependency-groups]

@@ -1,11 +1,13 @@
-import pandas as pd
-import numpy as np
+import re
 from datetime import datetime
+from itertools import pairwise
+
+import numpy as np
+import pandas as pd
 import seawater as sw
 import shapefile
-from ops_qc.utils import calc_speed, point_on_land
-from ops_qc.utils import start_end_dist
-import re
+
+from ops_qc.utils import calc_speed, point_on_land, start_end_dist
 
 """
 QC Tests for ocean observations.  The test options are:
@@ -32,14 +34,14 @@ Note these are constantly changing/being updated/improved.
 Inputs:
     ds - xarray dataset with sensor data and global attributes from
         preprocess.py
-    df - pandas dataframe version of ds containing data with columns 
+    df - pandas dataframe version of ds containing data with columns
         DATETIME, LATITUDE, LONGITUDE, PRESSURE, TEMPERATURE
     qcdf - pandas dataframe either empty or containing previous qc
         flag values for qc tests already performed
 
 Outputs:
     Updated self.qcdf with qc flags, one flag name for each test and one
-        qc flag value for each measurement. 
+        qc flag value for each measurement.
 
 To-do:
     This does not need to have both ds and df versions of the same data.
@@ -65,11 +67,9 @@ def gear_type(self, fail_flag=3, gear=None, flag_name="flag_gear_type"):
     try:
         if not gear:
             gear = self.ds.attrs["gear_class"]
-    except Exception as exc:
-        self.logger.error(
-            "Could not determine gear type for gear_type qc test. Traceback: {}".format(
-                exc
-            )
+    except Exception:
+        self.logger.exception(
+            "Could not determine gear type for gear_type qc test. Traceback"
         )
 
     self.qcdf[flag_name] = np.ones_like(self.df["DATETIME"], dtype="uint8")
@@ -99,7 +99,7 @@ def timing_gap(self, max_min=60, num_obs=5, fail_flag=4, flag_name="flag_timing_
         + [len(self.df.DATETIME) - 1]
     )
     if len(gap_ind) > 1:
-        for i1, i2 in zip(gap_ind[:-1], gap_ind[1:]):
+        for i1, i2 in pairwise(gap_ind):
             if i2 - i1 == 0:  # single end point
                 self.qcdf.loc[self.qcdf.index[i1], flag_name] = fail_flag
             elif i2 - i1 < num_obs:  # small group "clusters"
@@ -209,7 +209,7 @@ def impossible_speed(self, max_speed=100, fail_flag=3, flag_name="flag_speed"):
 # 9. Global range test
 
 
-def global_range(self, ranges=None, fail_flag=[3, 4]):
+def global_range(self, ranges=None, fail_flag=None):
     """
     Simplified version based on our experience so far.
     Applies as many ranges tests to as many variables as you'd like.
@@ -220,6 +220,8 @@ def global_range(self, ranges=None, fail_flag=[3, 4]):
     upper limit," only with fail_flag[1].  Values that are less than the
     lower limit are flagged as fail_flag[1].
     """
+    if fail_flag is None:
+        fail_flag = [3, 4]
     if ranges is None:
         ranges = {
             "PRESSURE": [0, 1600, 2000, "flag_global_range_pres"],
@@ -365,8 +367,9 @@ def rate_of_change_test(
             roc = np.abs(np.divide(np.diff(y), np.diff(x)))
         exceed = np.insert(roc > thresh, 0, False)
         self.qcdf[flag_name].loc[exceed] = fail_flag
-    except Exception as exc:
-        self.logger.error("Could not apply rate of change test: {}".format(exc))
+    except Exception:
+        self.logger.exception("Could not apply rate of change test")
+        raise
 
 
 # 14.  Within radius of "bad" location (i.e. to remove calibration tests)
@@ -438,12 +441,8 @@ def reset_code_check(
     """
     self.qcdf[flag_name] = np.ones_like(self.df["DATETIME"], dtype="uint8")
     sensor_moana_firmware = self.ds.attrs["moana_firmware"]
-    if "WAVE" not in sensor_moana_firmware:
-        sensor_moana_firmware = [
-            float(s) for s in re.findall(r"[\d]*[.][\d]+", sensor_moana_firmware)
-        ][0]
-    elif "WAVE" in sensor_moana_firmware:
-        sensor_moana_firmware = 0
+    m = re.search(r"\d*\.\d+", sensor_moana_firmware)
+    sensor_moana_firmware = float(m.group()) if m else 0
     if (
         sensor_moana_firmware < moana_firmware
         and self.ds.attrs["reset_codes_data"] != "None"
@@ -462,7 +461,7 @@ def check_timestamp_overflow(
     flag_name="flag_timestamp_overflow",
     log_interval=5,
     first_surface=None,
-    fail_flag=[3, 4],
+    fail_flag=None,
 ):
     """
     For older firmware versions. There is a possibility to have a timestamp overflow if
@@ -471,14 +470,12 @@ def check_timestamp_overflow(
     and gap must occur if the time gap between this measurement and the download time is
     greater than 18.2 hours. Newer firmware doesn't have this timestamp overflow error.
     """
+    if fail_flag is None:
+        fail_flag = [3, 4]
     self.qcdf[flag_name] = np.ones_like(self.df["DATETIME"], dtype="uint8")
     sensor_moana_firmware = self.ds.attrs["moana_firmware"]
-    if "WAVE" not in sensor_moana_firmware:
-        sensor_moana_firmware = [
-            float(s) for s in re.findall(r"[\d]*[.][\d]+", sensor_moana_firmware)
-        ][0]
-    elif "WAVE" in sensor_moana_firmware:
-        sensor_moana_firmware = 0
+    m = re.search(r"\d*\.\d+", sensor_moana_firmware)
+    sensor_moana_firmware = float(m.group()) if m else 0
     if sensor_moana_firmware < moana_firmware:
         if self.ds["PRESSURE"].max() > 10:
             sampling_interval_index = []
@@ -496,12 +493,12 @@ def check_timestamp_overflow(
                     sampling_interval_index.append(count)
             surface_depths = np.where(self.ds["PRESSURE"] < 2.1)[0]
         sampling_interval_previous = [ind - 1 for ind in sampling_interval_index]
-        for surface in surface_depths:
+        for self.surface in surface_depths:
             if (
-                surface in sampling_interval_index
-                or surface in sampling_interval_previous
+                self.surface in sampling_interval_index
+                or self.surface in sampling_interval_previous
             ):
-                first_surface = surface
+                first_surface = self.surface
                 break
         download_ts = pd.to_datetime(
             self.ds.download_time, format="%d/%m/%Y %H:%M:%S"
@@ -521,13 +518,23 @@ def check_timestamp_overflow(
 # anything from here depends on previous qc tests
 
 
+class InsufficientLocationDataError(Exception):
+    """Raised when there is not enough good location data to run a QC test."""
+
+    def __init__(self, flag_name: str, message: str | None = None):
+        self.flag_name = flag_name
+        if message is None:
+            message = f"Cannot apply test '{flag_name}': not enough good location data."
+        super().__init__(message)
+
+
 def stationary_position_check(
     self,
-    surface_pres=10,
-    fail_flag=[2, 3],
-    flag_name="flag_surf_loc",
-    good_pos_qc=[1, 2],
-):
+    surface_pres: int = 10,
+    fail_flag: list[int] | None = None,
+    flag_name: str = "flag_surf_loc",
+    good_pos_qc: list[int] | None = None,
+) -> None:
     """
     Stationary/passive pressures are currently calculated using an average of the start
     and end positions.  If the first and/or last "good" positions are not near
@@ -535,11 +542,21 @@ def stationary_position_check(
     be using vessel positions when the vessel is far away from the gear.  This
     test should be done after all other pressure or location qc tests.
     """
+    if fail_flag is None:
+        fail_flag = [2, 3]
+    if good_pos_qc is None:
+        good_pos_qc = [1, 2]
+
     self.qcdf[flag_name] = np.ones_like(self.df["LATITUDE"], dtype="uint8")
-    if self.ds.attrs["gear_class"] == "stationary":
-        fail_flag = fail_flag[1]
-    if self.ds.attrs["gear_class"] == "mobile":
-        fail_flag = fail_flag[0]
+
+    gear_class = self.ds.attrs["gear_class"]
+    if gear_class == "stationary":
+        fail_value = fail_flag[1]
+    elif gear_class == "mobile":
+        fail_value = fail_flag[0]
+    else:
+        raise ValueError(f"Unexpected gear_class: {gear_class!r}")
+
     # method 1 (if included in test_list_1)
     include_flags = [
         flagname
@@ -551,7 +568,7 @@ def stationary_position_check(
             "flag_land",
             "flag_ref_loc",
         ]
-        if flagname in self.qcdf.keys()
+        if flagname in self.qcdf
     ]
     combined_flag = self.qcdf[include_flags].max(axis=1).astype("int")
     df2 = self.df.loc[combined_flag <= np.nanmax(good_pos_qc)]
@@ -561,13 +578,16 @@ def stationary_position_check(
     if len(df2) < 1:
         # can't apply test, not enough good location data
         self.qcdf.loc[:, flag_name] = 0
-        raise Exception
+        raise InsufficientLocationDataError(flag_name)
     if (df2.PRESSURE.iloc[0] > surface_pres) or (df2.PRESSURE.iloc[-1] > surface_pres):
-        self.qcdf.loc[:, flag_name] = fail_flag
+        self.qcdf.loc[:, flag_name] = fail_value
 
 
 def start_end_dist_check(
-    self, fail_flag=[2, 3], cutoffs=[5, 50], flag_name="flag_dist"
+    self,
+    fail_flag: list[int] | None = None,
+    cutoffs: list[int] | None = None,
+    flag_name: str = "flag_dist",
 ):
     """
     Assigns quality flags based on the distance between the first and last
@@ -581,7 +601,11 @@ def start_end_dist_check(
     for high position uncertainty or likely bad positions, depending
     on threshold (for now).
     """
-    if "start_end_dist_m" in self.ds.attrs.keys():
+    if fail_flag is None:
+        fail_flag = [2, 3]
+    if cutoffs is None:
+        cutoffs = [5, 50]
+    if "start_end_dist_m" in self.ds.attrs:
         sed = float(self.ds.attrs["start_end_dist_m"])
     else:
         sed = start_end_dist(self.ds)

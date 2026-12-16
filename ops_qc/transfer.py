@@ -1,20 +1,14 @@
-import os
 import logging
-import numpy as np
-import pandas as pd
-import xarray as xr
-import seawater as sw
-import datetime as dt
-from glob import glob
 import subprocess
-import time
+
+import xarray as xr
 
 xr.set_options(keep_attrs=True)
 
 # cycle_dt = dt.datetime.utcnow()
 
 
-class Wrapper(object):
+class Wrapper:
     """
     Wrapper class for transfer observational data onto THREDDS servers.
     Takes a list of available for publication files and transfers them from
@@ -43,14 +37,13 @@ class Wrapper(object):
         self.logger = logging
 
     def run(self):
-        filelist = self.filelist
-        try:
-            for files in filelist:
-                jobstr = f"rsync -av -P -e 'ssh -i {self.key_file}' {files}  {self.destination}"
-                proc = subprocess.run(
-                    jobstr, shell=True, check=True, capture_output=True
-                )
-                # time.sleep(5)
-        except Exception as exc:
-            self.logger.error("No files to publish")
-            raise type(exc)(f"No file list found due to: {exc}")
+        if self.filelist is not None:
+            filelist = self.filelist
+            try:
+                for files in filelist:
+                    jobstr = f"rsync -av -P -e 'ssh -i {self.key_file}' {files}  {self.destination}"
+                    subprocess.run(jobstr, shell=True, check=True, capture_output=True)
+                    # time.sleep(5)
+            except Exception:
+                self.logger.exception("No files to publish")
+                raise
