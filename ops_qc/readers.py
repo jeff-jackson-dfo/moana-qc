@@ -1,6 +1,7 @@
 import io
 import logging
 import re
+from abc import ABC, abstractmethod
 from datetime import datetime
 
 import numpy as np
@@ -24,29 +25,7 @@ gear_class_dict = {
 }
 
 
-class MangopareStandardReader:
-    """
-    Read Mangopare temperature and pressure data for applying quality control.
-    Right now this is all done using pandas dataframes for consistency with
-    the Berring Data Collective.
-    Inputs:
-        filetype: 'sensor' or 'fisherdata'
-
-        Load Mangopare csv data into a pandas dataframe, then convert to xarray.
-        Converts column names to be consistent with BDC QC.
-        Inputs:
-            filename: mangopare csv file to be read
-            self.startstring: name of first column in order to skip header,
-                example: startstring = 'DateTime (UTC)'
-            self.dateformat: date format to convert to pd.datetime object
-                example: dateformat = '%Y%m%dT%H%M%S'
-        Output:
-            self.ds = xarray dataset including data attributes
-
-        To do: UPDATE GLOBAL ATTRIBUTES I.E. LIKE CORA.  Maybe global ATTRIBUTES
-        variable (dictionary) is needed
-    """
-
+class BaseStandardReader(ABC):
     def __init__(
         self,
         filename,
@@ -64,41 +43,60 @@ class MangopareStandardReader:
         self.skip_rows = skip_rows
         self.default_reset_value = default_reset_value
         self.logger = logger
-
         self.global_attrs = {
             "date_quality_controlled": datetime.now()
             .astimezone()
             .strftime("%Y-%m-%dT%H:%M:%S %z"),
             "quality_control_repository": "https://github.com/metocean/moana-qc",
-            #'QC git revision': str(subprocess.check_output(['git', 'log', '-n', '1', '--pretty=tformat:%h-%ad', '--date=short']).strip()),
             "qc_package_version": ops_qc.__version__,
             "raw_data_filename": self.filename,
         }
+        self.start_line = -1
 
-    def _read_mangopare_csv(self):
+    @abstractmethod
+    def _read_csv(self):
         """
-        Opens a mangopare csv file in pandas, formats the data, converts to xarray
+        Read the instrument csv file, setting self.start_line and self.df.
+        Each subclass provides its own implementation.
         """
+
+    def _calc_header_rows(self, default_skiprows=13):
+        """
+        The datafile header size changes with different Mangopare firmware.
+        Looks for startstring to indicate end of header.
+        """
+        start_line = None
         try:
-            self.start_line = self._calc_header_rows(default_skiprows=self.skip_rows)
-            self.df = pd.read_csv(
-                self.filename,
-                skiprows=self.start_line,
-                on_bad_lines="error",
-                float_precision="round_trip",
-            )
+            with open(self.filename, encoding="utf-8-sig") as f:
+                line_number = next(
+                    (
+                        i
+                        for i, line in enumerate(f, start=1)
+                        if line.startswith(self.startstring)
+                    ),
+                    None,
+                )
+            if line_number is not None:
+                return line_number
+            else:
+                return -1  # No line found that began with start_string
         except Exception:
-            self.logger.exception(f"Could not read csv file {self.filename} due")
+            # Raise exception if column header row cannot be found using the start string.
+            self.logger.exception(
+                f"Could not find column header row on line {start_line} using start string {self.startstring}."
+            )
             raise
+
+        return start_line
 
     def _format_df_data(self):
         """
-        Miscellaneous Mangopare data formatting
+        Miscellaneous Moana data formatting
         If there is more than one observation at the same time,
         only keeps first one.
         """
         try:
-            DEPTH_COLUMNS = ["Depth", "Pressure", "Depth (dBar)"]
+            DEPTH_COLUMNS = ["Depth", "Pressure", "Depth (dBar)", "Depth Decibar"]
             depth_col = [col for col in self.df.columns if col in DEPTH_COLUMNS]
             if len(depth_col) == 1:
                 self.df.rename(
@@ -162,9 +160,9 @@ class MangopareStandardReader:
                 found_reset_codes = self.df.loc[resetmask, "PRESSURE"].to_numpy(
                     dtype="int"
                 )
-                found_reset_codes_timestamps = self.df.loc[resetmask].index.to_numpy(
-                    dtype="datetime64[ns]"
-                )
+                found_reset_codes_timestamps = self.df.loc[
+                    resetmask, "DATETIME"
+                ].to_numpy(dtype="datetime64[ns]")
                 found_reset_codes_index = np.where(resetmask)[0]
                 self.global_attrs["reset_codes_data"] = ", ".join(
                     str(x) for x in found_reset_codes
@@ -180,30 +178,6 @@ class MangopareStandardReader:
                 f"Unable to calculate sensor resets for {self.filename}"
             )
             raise
-
-    def _calc_header_rows(self, default_skiprows=13):
-        """
-        The datafile header size changes with different Mangopare firmware.
-        Looks for startstring to indicate end of header.
-        """
-        start_line = False
-        try:
-            with open(self.filename) as f:
-                for line_num, row_data in enumerate(f):
-                    data = row_data.split(",")
-                    if data[0] == self.startstring:
-                        start_line = line_num
-        except Exception:
-            # if it can't calculate the line to start at, use the default
-            # will probably fail though
-            if not start_line:
-                start_line = default_skiprows
-            self.logger.exception(
-                f"Could not calculate number of header rows, attempting to use default of {start_line}"
-            )
-            raise
-
-        return start_line
 
     def _load_global_attributes(self):
         # Add attributes from csv file header
@@ -236,8 +210,8 @@ class MangopareStandardReader:
             raise
 
     def run(self):
-        # read file based on self.filetype
-        self._read_mangopare_csv()
+        # read file using the subclass's _read_csv
+        self._read_csv()
         self._format_df_data()
         self._identify_sensor_resets()
         self._convert_df_to_ds()
@@ -245,17 +219,97 @@ class MangopareStandardReader:
         return self.ds
 
 
-class MangopareMetadataReader:
+class MangopareStandardReader(BaseStandardReader):
     """
-    Read Mangopare fisher metadata in order to classify gear and
-    to assign email addresses to Mangopare serial number.
+    Read Mangopare temperature and pressure data for applying quality control.
+    Right now this is all done using pandas dataframes for consistency with
+    the Berring Data Collective.
+    Inputs:
+        filetype: 'sensor' or 'fisherdata'
+
+        Load Mangopare csv data into a pandas dataframe, then convert to xarray.
+        Converts column names to be consistent with BDC QC.
+        Inputs:
+            filename: mangopare csv file to be read
+            self.startstring: name of first column in order to skip header,
+                example: startstring = 'DateTime (UTC)'
+            self.dateformat: date format to convert to pd.datetime object
+                example: dateformat = '%Y%m%dT%H%M%S'
+        Output:
+            self.ds = xarray dataset including data attributes
+
+        To do: UPDATE GLOBAL ATTRIBUTES I.E. LIKE CORA.  Maybe global ATTRIBUTES
+        variable (dictionary) is needed
+    """
+
+    def _read_csv(self):
+        """
+        Opens a mangopare csv file in pandas, formats the data, converts to xarray
+        """
+        try:
+            self.start_line = self._calc_header_rows(default_skiprows=self.skip_rows)
+            self.df = pd.read_csv(
+                self.filename,
+                skiprows=self.start_line,
+                on_bad_lines="error",
+                float_precision="round_trip",
+            )
+        except Exception:
+            self.logger.exception(f"Could not read csv file {self.filename} due")
+            raise
+
+
+class MoanaStandardReader(BaseStandardReader):
+    """
+    Read Moana temperature and pressure data for applying quality control.
+    Right now this is all done using pandas dataframes for consistency with
+    the Berring Data Collective.
+    Inputs:
+        filetype: 'sensor' or 'fisherdata'
+
+        Load Moana csv data into a pandas dataframe, then convert to xarray.
+        Converts column names to be consistent with BDC QC.
+        Inputs:
+            filename: moana csv file to be read
+            self.startstring: name of first column in order to skip header,
+                example: startstring = 'DateTime (UTC)'
+            self.dateformat: date format to convert to pd.datetime object
+                example: dateformat = '%Y%m%dT%H%M%S'
+        Output:
+            self.ds = xarray dataset including data attributes
+
+        To do: UPDATE GLOBAL ATTRIBUTES I.E. LIKE CORA.  Maybe global ATTRIBUTES
+        variable (dictionary) is needed
+    """
+
+    def _read_csv(self):
+        """
+        Opens a moana csv file in pandas, formats the data, converts to xarray
+        """
+        try:
+            self.start_line = self._calc_header_rows(default_skiprows=self.skip_rows)
+            self.df = pd.read_csv(
+                self.filename,
+                skiprows=self.start_line,
+                on_bad_lines="error",
+                float_precision="round_trip",
+            )
+        except Exception:
+            self.logger.exception(f"Could not read csv file {self.filename} due")
+            raise
+
+
+class BaseMetadataReader:
+    """
+    Read fisher metadata in order to classify gear and
+    to assign email addresses to instrument serial number.
     """
 
     def __init__(
         self,
-        metafile="/data/obs/mangopare/incoming/Fisherman_details/Trial_fisherman_database.csv",
-        username: str | None = None,
-        token: str | None = None,
+        metafile: str,
+        username: str,
+        token: str,
         dateformat="%Y%m%dT%H%M%S",
         gear_class=gear_class_dict,
         logger: logging.Logger | None = None,
@@ -277,7 +331,7 @@ class MangopareMetadataReader:
         try:
             source: str | io.StringIO
             read_kwargs: dict = {"on_bad_lines": "skip"}
-
+            source = ""
             if "raw.githubusercontent.com" in self.metafile:
                 with requests.Session() as github_session:
                     if self.username and self.token:
@@ -334,3 +388,17 @@ class MangopareMetadataReader:
         except Exception:
             self.logger.exception(f"Could not load data from {self.metafile}")
             raise
+
+
+class MangopareMetadataReader(BaseMetadataReader):
+    """
+    Read Mangopare fisher metadata in order to classify gear and
+    to assign email addresses to Mangopare serial number.
+    """
+
+
+class MoanaMetadataReader(BaseMetadataReader):
+    """
+    Read Moana fisher metadata in order to classify gear and
+    to assign email addresses to Moana serial number.
+    """
