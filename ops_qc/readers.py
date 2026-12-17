@@ -7,6 +7,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 import requests
+from icecream import ic
 
 import ops_qc
 
@@ -77,7 +78,9 @@ class BaseStandardReader(ABC):
                     None,
                 )
             if line_number is not None:
-                return line_number
+                return (
+                    line_number - 1
+                )  # Python counting starts at 0 so subtrat 1 to account for this fact.
             else:
                 return -1  # No line found that began with start_string
         except Exception:
@@ -97,7 +100,9 @@ class BaseStandardReader(ABC):
         """
         try:
             DEPTH_COLUMNS = ["Depth", "Pressure", "Depth (dBar)", "Depth Decibar"]
+            ic(self.df.columns)
             depth_col = [col for col in self.df.columns if col in DEPTH_COLUMNS]
+            ic(depth_col)
             if len(depth_col) == 1:
                 self.df.rename(
                     columns={
@@ -248,6 +253,7 @@ class MangopareStandardReader(BaseStandardReader):
         """
         try:
             self.start_line = self._calc_header_rows(default_skiprows=self.skip_rows)
+            ic(self.start_line)
             self.df = pd.read_csv(
                 self.filename,
                 skiprows=self.start_line,
@@ -288,6 +294,7 @@ class MoanaStandardReader(BaseStandardReader):
         """
         try:
             self.start_line = self._calc_header_rows(default_skiprows=self.skip_rows)
+            ic(self.start_line)
             self.df = pd.read_csv(
                 self.filename,
                 skiprows=self.start_line,
@@ -323,8 +330,7 @@ class BaseMetadataReader:
 
     def _load_fisher_metadata(self):
         """
-        Read fisher metadata csv file provided by Zebra-Tech either from
-        github or csv file path
+        Read fisher metadata csv file either from github or csv file path
         """
         date_cols = ["Date supplied", "Date returned"]
 
