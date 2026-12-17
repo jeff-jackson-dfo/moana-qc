@@ -178,10 +178,11 @@ class QcWrapper:
     #     self._proxy.set_cycle(cycle_dt)
 
     def _set_class(self, in_class, default_class):
-        klass = in_class.pop("class", default_class)
-        out_class = import_pycallable(klass)
-        self.logger.info(f"Using class: {klass}")
-        return out_class
+        klass = (in_class or {}).get("class", default_class)
+        self.logger.info(
+            f"Using class: {klass}"
+        )  # logged first, so a failed import shows the name
+        return import_pycallable(klass)
 
     def _set_all_classes(self):
         try:
@@ -227,7 +228,6 @@ class QcWrapper:
             )
             if self.ds is not None:
                 self.ds.to_netcdf(savefile, mode="w", format="NETCDF4")
-            # self._saved_files.append(savefile)
             self.status_dict.update({"saved": "yes"})
             self._saved_files.append(savefile)
         except Exception:
@@ -556,5 +556,6 @@ class QcWrapper:
                 )
                 self._success_files = None
             else:
+                self.logger.info("Processing files ...")
                 self._process_files()
         return self._success_files

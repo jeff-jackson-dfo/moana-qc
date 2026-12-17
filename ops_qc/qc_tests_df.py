@@ -2,9 +2,9 @@ import re
 from datetime import datetime
 from itertools import pairwise
 
+import gsw
 import numpy as np
 import pandas as pd
-import seawater as sw
 import shapefile
 
 from ops_qc.utils import calc_speed, point_on_land, start_end_dist
@@ -392,7 +392,7 @@ def remove_ref_location(
     lats = self.df["LATITUDE"]
     lons = self.df["LONGITUDE"]
     d = [
-        float(sw.dist([ref_lat, lat], [ref_lon, lon])[0])
+        float(gsw.distance([ref_lon, lon], [ref_lat, lat])[0])
         for lat, lon in zip(lats, lons)
     ]
     self.qcdf.loc[np.array(d) < bad_radius, flag_name] = fail_flag
@@ -563,8 +563,8 @@ def stationary_position_check(
         for flagname in [
             "flag_gear_type",
             "flag_timing_gap",
-            "flag_date",
-            "flag_location",
+            "flag_impossible_date",  # was flag_date
+            "flag_impossible_loc",  # was flag_location
             "flag_land",
             "flag_ref_loc",
         ]
@@ -604,7 +604,7 @@ def start_end_dist_check(
     if fail_flag is None:
         fail_flag = [2, 3]
     if cutoffs is None:
-        cutoffs = [5, 50]
+        cutoffs = [50, 5]
     if "start_end_dist_m" in self.ds.attrs:
         sed = float(self.ds.attrs["start_end_dist_m"])
     else:
