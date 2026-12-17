@@ -308,8 +308,8 @@ class BaseMetadataReader:
     def __init__(
         self,
         metafile: str,
-        username: str,
-        token: str,
+        username: str | None = None,
+        token: str | None = None,
         dateformat="%Y%m%dT%H%M%S",
         gear_class=gear_class_dict,
         logger: logging.Logger | None = None,
