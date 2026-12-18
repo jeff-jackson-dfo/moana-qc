@@ -1,6 +1,6 @@
 [project]
 name = "moana-qc"
-version = "0.2.3"
+version = "0.2.4"
 description = "Moana oceanographic quality control functions"
 readme = "README.md"
 authors = [

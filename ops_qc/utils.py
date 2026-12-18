@@ -67,7 +67,7 @@ def load_yaml(filename, dict_name):
     """
     Load yaml file and return specified dictionary
     """
-    with open(filename, "r") as stream:
+    with open(filename, "r", encoding="utf-8") as stream:
         try:
             for var in yaml.safe_load_all(stream):
                 attrs_list = var

@@ -20,8 +20,8 @@ status_dir = Path("C:/DFO-MPO/DEV/GitHub/fvon-canada/status_files/")
 def main():
     print("Running MOANA_QC Test")
 
-    # csv_paths = []
-    csv_paths = [str(p) for p in data_dir.glob(pattern="moana*.csv")]
+    csv_paths = []
+    # csv_paths = [str(p) for p in data_dir.glob(pattern="moana*.csv")]
 
     if csv_paths:  # a glob generator is always truthy, a list isn't
         # Process list of csv files
@@ -60,8 +60,8 @@ def main():
         # Process a single csv file
 
         # Get Metadata
-        meta = MoanaMetadataReader(metafile=str(metafilename))
-        meta = meta.run()
+        meta = MoanaMetadataReader(metafile=str(metafilename)).run()
+        ic(meta.columns.tolist())
         ic(meta)
 
         # Get Data

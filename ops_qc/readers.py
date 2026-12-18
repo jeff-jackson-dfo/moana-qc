@@ -7,7 +7,6 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 import requests
-from icecream import ic
 
 import ops_qc
 
@@ -100,9 +99,9 @@ class BaseStandardReader(ABC):
         """
         try:
             DEPTH_COLUMNS = ["Depth", "Pressure", "Depth (dBar)", "Depth Decibar"]
-            ic(self.df.columns)
+            # ic(self.df.columns)
             depth_col = [col for col in self.df.columns if col in DEPTH_COLUMNS]
-            ic(depth_col)
+            # ic(depth_col)
             if len(depth_col) == 1:
                 self.df.rename(
                     columns={
@@ -253,7 +252,7 @@ class MangopareStandardReader(BaseStandardReader):
         """
         try:
             self.start_line = self._calc_header_rows(default_skiprows=self.skip_rows)
-            ic(self.start_line)
+            # ic(self.start_line)
             self.df = pd.read_csv(
                 self.filename,
                 skiprows=self.start_line,
@@ -294,7 +293,6 @@ class MoanaStandardReader(BaseStandardReader):
         """
         try:
             self.start_line = self._calc_header_rows(default_skiprows=self.skip_rows)
-            ic(self.start_line)
             self.df = pd.read_csv(
                 self.filename,
                 skiprows=self.start_line,

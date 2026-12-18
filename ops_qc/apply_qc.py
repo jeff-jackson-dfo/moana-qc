@@ -35,9 +35,13 @@ class QcApply:
         attr_file="attribute_list.yml",
         overwrite_flags=True,
         logger=logging,
+        ref_lat=-41.25707,
+        ref_lon=173.28393,
     ):
 
         self.ds = ds
+        self.ref_lat = ref_lat
+        self.ref_lon = ref_lon
         self.test_list = test_list
         self.save_flags = save_flags
         self.attr_file = attr_file

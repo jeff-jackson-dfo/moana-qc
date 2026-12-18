@@ -147,9 +147,7 @@ class PreProcessBase:
                     "Multiple entries in fisher metadata for this SN and time range."
                 )
                 self.logger.error(
-                    "Multiple entries found for this SN and time range in fisher "
-                    "metadata for %s.",
-                    self.filename,
+                    f"Multiple entries found for this SN and time range in fisher metadata for {self.filename}.",
                 )
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             self.logger.exception("Gear Class calculation failed, labeled as unknown")
@@ -247,7 +245,7 @@ class PreProcessBase:
 class PreProcessMangopare(PreProcessBase):
     """Preprocessing for Mangopare data. run() returns (ds, status_dict)."""
 
-    SERIAL_COLUMN = "Mangopare serial number"
+    SERIAL_COLUMN = "Instrument serial number"
     METADATA_COLUMNS: ClassVar[dict[str, str]] = {
         **COMMON_METADATA_COLUMNS,
         "publication_date": "Publication Date",
@@ -261,7 +259,7 @@ class PreProcessMangopare(PreProcessBase):
 class PreProcessMoana(PreProcessBase):
     """Preprocessing for Moana data. run() returns (ds, status_dict, sn_data)."""
 
-    SERIAL_COLUMN = "Moana serial number"
+    SERIAL_COLUMN = "Instrument serial number"
     METADATA_COLUMNS: ClassVar[dict[str, str]] = {
         **COMMON_METADATA_COLUMNS,
         "comms": "Comms",

@@ -68,6 +68,8 @@ class QcWrapper:
         convert_p_to_z -- boolean, convert pressure to depth (true) or only keep pressure
             (false)
         default_latitude -- latitude to use in convert_p_to_z
+        ref_lat, ref_lon -- decimal degrees of the test location whose records are
+            flagged by remove_ref_location (default: Nelson, New Zealand)
         attr_file -- location of attribute_list.yml, default uses the one in the python
             package, should be a yaml file (see sample one in ops_qc directory)
         startstring -- string, used by datareader class to recognize the end of the header
@@ -110,6 +112,8 @@ class QcWrapper:
         splitstring="due to:",
         gear_class=gear_class_dict,
         logger=logging,
+        ref_lat=-41.25707,
+        ref_lon=173.28393,
         **kwargs,
     ):
 
@@ -137,6 +141,8 @@ class QcWrapper:
         self.startstring = startstring
         self.splitstring = splitstring
         self.gear_class = gear_class
+        self.ref_lat = ref_lat
+        self.ref_lon = ref_lon
         self._default_datareader_class = "ops_qc.readers.MangopareStandardReader"
         self._default_metareader_class = "ops_qc.readers.MangopareMetadataReader"
         self._default_preprocessor_class = "ops_qc.preprocess.PreProcessMangopare"
@@ -178,11 +184,10 @@ class QcWrapper:
     #     self._proxy.set_cycle(cycle_dt)
 
     def _set_class(self, in_class, default_class):
-        klass = (in_class or {}).get("class", default_class)
-        self.logger.info(
-            f"Using class: {klass}"
-        )  # logged first, so a failed import shows the name
-        return import_pycallable(klass)
+        klass = in_class.pop("class", default_class)
+        out_class = import_pycallable(klass)
+        self.logger.info(f"Using class: {klass}")
+        return out_class
 
     def _set_all_classes(self):
         try:
@@ -246,18 +251,14 @@ class QcWrapper:
         try:
             if not self.status_file_dir:
                 self.status_file_dir = self.out_dir
-            # create (mkdir) status_file_dir if it doesn't exist
             self._initialize_outdir(self.status_file_dir)
-            # create all the status files in self.save_file_dict
-            #           for name,data in save_file_dict:
+
             basefile = f"status_file{self.status_file_ext}.csv"
-            status_file_path = Path("")
             if self.status_file_dir is not None:
-                status_file_path = Path(self.status_file_dir, basefile)
-            filename = cycle_dt.strftime(status_file_path.name)
-            self._status_data.to_csv(
-                filename, mode="a", header=not os.path.isfile(filename), index=False
-            )
+                filename = Path(self.status_file_dir, cycle_dt.strftime(basefile))
+                self._status_data.to_csv(
+                    filename, mode="a", header=not os.path.isfile(filename), index=False
+                )
         except Exception:
             self.logger.exception("Could not save status files")
             raise
@@ -431,6 +432,8 @@ class QcWrapper:
                     test_list,
                     self.save_flags,
                     self.attr_file,
+                    ref_lat=self.ref_lat,
+                    ref_lon=self.ref_lon,
                 ).run()
         except Exception:
             self.status_dict.update(
@@ -497,7 +500,7 @@ class QcWrapper:
                 self.status_dict = {}
                 try:
                     self.ds = self.datareader(filename=filename).run()
-                    self.ds, self.status_dict = self.preprocessor(
+                    self.ds, self.status_dict, self.sn_data = self.preprocessor(
                         ds=self.ds,
                         fisher_metadata=self.fisher_metadata,
                         attr_file=self.attr_file,
@@ -556,6 +559,5 @@ class QcWrapper:
                 )
                 self._success_files = None
             else:
-                self.logger.info("Processing files ...")
                 self._process_files()
         return self._success_files

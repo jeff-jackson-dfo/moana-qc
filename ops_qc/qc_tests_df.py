@@ -378,16 +378,19 @@ def rate_of_change_test(
 def remove_ref_location(
     self,
     bad_radius=5,
-    ref_lat=-41.25707,
-    ref_lon=173.28393,
+    ref_lat=None,
+    ref_lon=None,
     fail_flag=4,
     flag_name="flag_ref_loc",
 ):
     """
-    Defaults correspond to Zebra-Tech's location in Nelson, NZ
-    in order to remove any testing values that weren't offloaded
-    from the sensors at the time of test.
+    Flags records within bad_radius metres of a reference location, to
+    remove testing values that weren't offloaded from the sensors at the
+    time of test.  If ref_lat or ref_lon is not given, the value set on
+    the QcApply object is used.
     """
+    ref_lat = self.ref_lat if ref_lat is None else ref_lat
+    ref_lon = self.ref_lon if ref_lon is None else ref_lon
     self.qcdf[flag_name] = np.ones_like(self.df["LATITUDE"], dtype="uint8")
     lats = self.df["LATITUDE"]
     lons = self.df["LONGITUDE"]
@@ -563,8 +566,8 @@ def stationary_position_check(
         for flagname in [
             "flag_gear_type",
             "flag_timing_gap",
-            "flag_impossible_date",  # was flag_date
-            "flag_impossible_loc",  # was flag_location
+            "flag_date",
+            "flag_location",
             "flag_land",
             "flag_ref_loc",
         ]
@@ -604,7 +607,7 @@ def start_end_dist_check(
     if fail_flag is None:
         fail_flag = [2, 3]
     if cutoffs is None:
-        cutoffs = [50, 5]
+        cutoffs = [5, 50]
     if "start_end_dist_m" in self.ds.attrs:
         sed = float(self.ds.attrs["start_end_dist_m"])
     else:
