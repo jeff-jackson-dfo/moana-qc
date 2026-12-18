@@ -20,8 +20,8 @@ status_dir = Path("C:/DFO-MPO/DEV/GitHub/fvon-canada/status_files/")
 def main():
     print("Running MOANA_QC Test")
 
-    csv_paths = []
-    # csv_paths = [str(p) for p in data_dir.glob(pattern="moana*.csv")]
+    # csv_paths = []4
+    csv_paths = [str(p) for p in data_dir.glob(pattern="moana*.csv")]
 
     if csv_paths:  # a glob generator is always truthy, a list isn't
         # Process list of csv files
@@ -52,9 +52,18 @@ def main():
             ref_lon=-63.3140,  # decimal degrees, negative for west
         )
         qcwrapper.run()
-        ic(qcwrapper.filelist)
-        ic(qcwrapper._saved_files)
-        ic(qcwrapper._success_files)
+
+        # ic(qcwrapper.filelist)
+        # ic(qcwrapper._saved_files)
+        # ic(qcwrapper._success_files)
+
+        # Output test results
+        # for f in qcwrapper._saved_files:
+        #     with xr.open_dataset(f) as ds:
+        #         print(f)
+        #         print("  gear:", ds.attrs.get("gear_class"))
+        #         print("  tests:", ds.attrs.get("qc_tests_applied"))
+        #         print("  flags:", ds["QC_FLAG"].to_series().value_counts().to_dict())
 
     else:
         # Process a single csv file
